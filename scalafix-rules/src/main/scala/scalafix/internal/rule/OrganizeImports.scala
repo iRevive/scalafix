@@ -1138,7 +1138,135 @@ object OrganizeImports {
 
   @inline
   private def treeSyntax(tree: Tree)(implicit dialect: Dialect): String =
-    tree.reprint()
+    tree match {
+      case ref: Term.Ref => termRefSyntax(ref)
+      case importee: Importee => importeeSyntax(importee)
+      case ref: Type.Ref => typeRefSyntax(ref)
+      case _ => tree.reprint()
+    }
+
+  private val hardKeywords = Set(
+    "abstract",
+    "case",
+    "catch",
+    "class",
+    "def",
+    "do",
+    "else",
+    "extends",
+    "false",
+    "final",
+    "finally",
+    "for",
+    "forSome",
+    "if",
+    "implicit",
+    "import",
+    "lazy",
+    "macro",
+    "match",
+    "new",
+    "null",
+    "object",
+    "override",
+    "package",
+    "private",
+    "protected",
+    "return",
+    "sealed",
+    "super",
+    "this",
+    "throw",
+    "trait",
+    "try",
+    "true",
+    "type",
+    "val",
+    "var",
+    "while",
+    "with",
+    "yield"
+  )
+
+  private val softKeywords = Set(
+    "as",
+    "derives",
+    "end",
+    "enum",
+    "export",
+    "extension",
+    "given",
+    "infix",
+    "inline",
+    "opaque",
+    "open",
+    "then",
+    "transparent",
+    "using"
+  )
+
+  private def termRefSyntax(ref: Term.Ref)(implicit
+      dialect: Dialect
+  ): String =
+    ref match {
+      case name: Term.Name => nameSyntax(name)
+      case select: Term.Select =>
+        select.qual match {
+          case qual: Term.Ref =>
+            s"${termRefSyntax(qual)}.${nameSyntax(select.name)}"
+          case _ => select.reprint()
+        }
+      case _ => ref.reprint()
+    }
+
+  private def typeSyntax(tpe: Type)(implicit dialect: Dialect): String =
+    tpe match {
+      case ref: Type.Ref => typeRefSyntax(ref)
+      case Type.Apply.After_4_6_0(tpe, args) =>
+        s"${typeSyntax(tpe)}[${args.values.map(typeSyntax).mkString(", ")}]"
+      case _ => tpe.reprint()
+    }
+
+  private def typeRefSyntax(ref: Type.Ref)(implicit
+      dialect: Dialect
+  ): String =
+    ref match {
+      case name: Type.Name => nameSyntax(name)
+      case select: Type.Select =>
+        s"${termRefSyntax(select.qual)}.${nameSyntax(select.name)}"
+      case project: Type.Project =>
+        s"${typeSyntax(project.qual)}#${nameSyntax(project.name)}"
+      case _ => ref.reprint()
+    }
+
+  private def importeeSyntax(importee: Importee)(implicit
+      dialect: Dialect
+  ): String =
+    importee match {
+      case Importee.Given(tpe) => s"given ${typeSyntax(tpe)}"
+      case Importee.GivenAll() => "given"
+      case Importee.Name(name) => nameSyntax(name)
+      case Importee.Rename(name, rename) =>
+        s"${nameSyntax(name)}${renameOperator}${nameSyntax(rename)}"
+      case Importee.Unimport(name) =>
+        s"${nameSyntax(name)}${renameOperator}_"
+      case Importee.Wildcard() =>
+        if (dialect.allowStarWildcardImport) "*" else "_"
+    }
+
+  private def renameOperator(implicit dialect: Dialect): String =
+    if (dialect.allowAsForImportRename) " as " else " => "
+
+  private def nameSyntax(name: Name)(implicit dialect: Dialect): String = {
+    val value = name.value
+    val syntax = name.reprint()
+    if (syntax == value && isReservedWord(value)) s"`$value`"
+    else syntax
+  }
+
+  private def isReservedWord(value: String): Boolean =
+    hardKeywords.contains(value) ||
+      softKeywords.contains(value)
 
   implicit private class ImporteeExtension(val importee: Importee)
       extends AnyVal {
